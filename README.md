@@ -7,10 +7,12 @@ multipart posts when JavaScript is off.
 
 ## Run it
 
+The project uses [uv](https://docs.astral.sh/uv/).
+
 ```sh
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+uv sync
+uv run python manage.py migrate
+uv run python manage.py runserver
 ```
 
 Then open <http://127.0.0.1:8000/>.
@@ -24,8 +26,8 @@ Then open <http://127.0.0.1:8000/>.
 | `/s3/`            | Direct browser-to-S3 uploads (optional, see below)           |
 | `/admin/`         | Django admin (no login needed while `DEBUG` is on)           |
 
-Run the tests with `python manage.py test`. The S3 tests are skipped unless
-`requirements-s3.txt` is installed.
+Run the tests with `uv run python manage.py test`. The S3 tests are skipped
+unless the `s3` dependency group is installed (`uv sync --group s3`).
 
 ## Optional: direct uploads to S3
 
@@ -43,8 +45,8 @@ You don't need an AWS account to try it.
 S3 server:
 
 ```sh
-pip install -r requirements-s3.txt
-moto_server -p 9000
+uv sync --group s3
+uv run moto_server -p 9000
 ```
 
 In another shell:
@@ -53,8 +55,8 @@ In another shell:
 export AWS_STORAGE_BUCKET_NAME=example
 export AWS_S3_ENDPOINT_URL=http://127.0.0.1:9000
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
-python manage.py setup_s3_bucket
-python manage.py runserver
+uv run python manage.py setup_s3_bucket
+uv run python manage.py runserver
 ```
 
 Then open <http://127.0.0.1:8000/s3/>. Without `AWS_STORAGE_BUCKET_NAME` the
@@ -84,9 +86,8 @@ The project uses [Ruff](https://docs.astral.sh/ruff/) for linting and
 formatting, configured in `pyproject.toml`.
 
 ```sh
-pip install -r requirements-dev.txt
-ruff check .          # lint (add --fix to auto-fix)
-ruff format .         # format
+uv run ruff check .   # lint (add --fix to auto-fix)
+uv run ruff format .  # format
 ```
 
 The GitHub Actions workflow in `.github/workflows/tests.yml` runs both Ruff
@@ -105,10 +106,10 @@ and the test suite on every push and pull request.
 4. **`uploads/templates/uploads/base.html`** loads
    `file_form/file_form.css` and `file_form/file_form.js`;
    **`_upload_form.html`** calls `initUploadFields(formElement, options)`.
-5. **`python manage.py migrate`** creates the `TemporaryUploadedFile` table.
+5. **`uv run python manage.py migrate`** creates the `TemporaryUploadedFile` table.
 6. **`uploads/apps.py`** creates `MEDIA_ROOT/temp_uploads/` on startup. The
    tus endpoint writes chunks there but does not create the directory itself.
 
 Files uploaded through the widget land in `MEDIA_ROOT/temp_uploads/` until the
-form is saved. Run `python manage.py delete_unused_files` periodically to clean
+form is saved. Run `uv run python manage.py delete_unused_files` periodically to clean
 up uploads from abandoned forms.
