@@ -8,13 +8,14 @@ import json
 import shutil
 import tempfile
 
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django_file_form.django_util import get_upload_path
 from django_file_form.models import TemporaryUploadedFile
 
-from .models import Document
+from .models import Attachment, Document
 
 TEMP_MEDIA_ROOT = tempfile.mkdtemp(prefix="dff-example-test-")
 
@@ -52,6 +53,16 @@ def tus_upload(
         headers={"Tus-Resumable": "1.0.0", "Upload-Offset": "0"},
     )
     assert response.status_code == 204, response.content
+
+
+def add_attachment(document, filename):
+    attachment = Attachment(document=document)
+    attachment.file.save(filename, ContentFile(b"content"))
+    return attachment
+
+
+def join_ids(attachments):
+    return ",".join(str(attachment.pk) for attachment in attachments)
 
 
 @override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
@@ -163,7 +174,8 @@ class TusFlowTests(TestCase):
         # Files are deleted from storage on commit.
         with self.captureOnCommitCallbacks(execute=True):
             return self.client.post(
-                reverse("document_update", args=[document.pk]), data
+                reverse("document_update", args=[document.pk]),
+                {"shown_attachments": join_ids(document.attachments.all()), **data},
             )
 
     def test_edit_form_starts_with_saved_files(self):
@@ -172,10 +184,11 @@ class TusFlowTests(TestCase):
             "form"
         ]
 
-        self.assertEqual(
-            json.loads(form["main_file-uploads"].value()),
-            [{"name": document.main_file.name, "size": 6, "type": "existing"}],
-        )
+        # Newer versions of django-file-form add more keys.
+        [main_file] = json.loads(form["main_file-uploads"].value())
+        self.assertEqual(main_file["name"], document.main_file.name)
+        self.assertEqual(main_file["size"], 6)
+        self.assertEqual(main_file["type"], "existing")
         self.assertCountEqual(
             [f["name"] for f in json.loads(form["attachments-uploads"].value())],
             [a.file.name for a in document.attachments.all()],
@@ -226,6 +239,67 @@ class TusFlowTests(TestCase):
         self.assertFalse(storage.exists(document.main_file.name))
         self.assertFalse(storage.exists(two.file.name))
         self.assertEqual(TemporaryUploadedFile.objects.count(), 0)
+
+    def test_edit_after_a_change_in_another_tab(self):
+        document = self.create_document()
+        one, two = document.attachments.order_by("pk")
+        shown = join_ids([one, two])
+
+        # In the other tab: remove an attachment, add one, replace the main file.
+        one_file = one.file
+        one.delete()
+        three = add_attachment(document, "three.txt")
+        other_tab = Document.objects.get()
+        other_tab.main_file.save("other.txt", ContentFile(b"other"))
+        new_main_file = other_tab.main_file.name
+
+        # This tab still has the old files, and the user removes the second one.
+        self.edit_document(
+            document,
+            title="Renamed",
+            shown_attachments=shown,
+            keep={"main_file": [document.main_file], "attachments": [one_file]},
+        )
+
+        edited = Document.objects.get()
+        self.assertEqual(edited.title, "Renamed")
+        self.assertEqual(edited.main_file.name, new_main_file)
+        self.assertTrue(edited.main_file.storage.exists(new_main_file))
+        self.assertEqual(edited.attachments.get(), three)
+        self.assertTrue(three.file.storage.exists(three.file.name))
+        self.assertFalse(two.file.storage.exists(two.file.name))
+
+    def test_edit_only_removes_attachments_of_the_document(self):
+        document = self.create_document()
+        other = Document.objects.create(title="Other", main_file="other.txt")
+        other_attachment = add_attachment(other, "other.txt")
+
+        for shown in ["", "x,,-1,1.5", join_ids([other_attachment])]:
+            with self.subTest(shown=shown):
+                response = self.edit_document(
+                    document,
+                    title="Report",
+                    shown_attachments=shown,
+                    keep={"main_file": [document.main_file], "attachments": []},
+                )
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(Attachment.objects.count(), 3)
+
+    def test_edit_keeps_attachment_with_missing_file(self):
+        """The widget doesn't show it, so the user didn't remove it."""
+        document = self.create_document()
+        one, two = document.attachments.order_by("pk")
+        one.file.storage.delete(one.file.name)
+
+        url = reverse("document_update", args=[document.pk])
+        form = self.client.get(url).context["form"]
+        names = ["form_id", "main_file-uploads", "attachments-uploads"]
+        data = {name: form[name].value() for name in [*names, "shown_attachments"]}
+        self.assertEqual(data["shown_attachments"], str(two.pk))
+
+        response = self.client.post(url, {"title": "Report", **data})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(document.attachments.count(), 2)
 
     def test_edit_requires_main_file(self):
         document = self.create_document()
@@ -339,6 +413,7 @@ class DocumentAdminTests(TestCase):
                     "form_id": form_id,
                     "main_file-uploads": "[]",
                     "attachments-uploads": json.dumps(kept),
+                    "shown_attachments": join_ids([one, two]),
                 },
             )
         self.assertRedirects(response, list_url)
