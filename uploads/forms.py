@@ -20,6 +20,7 @@ In both cases the form must:
 from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 from django.db.models.fields.files import FieldFile
 from django.template.defaultfilters import filesizeformat
@@ -29,7 +30,8 @@ from django_file_form.forms import (
     UploadedFileField,
 )
 
-from .models import Attachment, Document
+from .models import Attachment, Document, S3Attachment, S3Document
+from .s3 import copy_object, delete_object, is_uploaded_key
 
 
 def get_too_large_message():
@@ -181,23 +183,59 @@ class S3UploadForm(FileFormMixin, forms.Form):
         required=False, help_text="Optional; several files."
     )
 
+    def clean_input_file(self):
+        self._check_file(self.cleaned_data["input_file"])
+        return self.cleaned_data["input_file"]
+
+    def clean_other_files(self):
+        files = self.cleaned_data["other_files"] or []
+        for file in files:
+            self._check_file(file)
+        return files
+
+    def _check_file(self, file):
+        # Without JavaScript, the file is part of the form post.
+        if isinstance(file, UploadedFile):
+            return
+
+        if not getattr(file, "is_s3direct", False) or not is_uploaded_key(
+            file.name, self.s3_upload_dir
+        ):
+            raise ValidationError("This is not a file that you uploaded here.")
+
+    @transaction.atomic
     def save(self):
         """
-        Return what was uploaded. Each file is already in the bucket; ``size``
-        is read from S3. ``delete_temporary_files()`` only removes tus uploads,
-        so the objects stay under the temporary prefix: in a real project, move
-        them to their final key or expire the prefix with a lifecycle rule.
+        Save the files as an ``S3Document``. ``delete_temporary_files()`` only
+        removes tus uploads, so this moves the objects to their final key.
         """
-        files = [
-            self.cleaned_data["input_file"],
-            *(self.cleaned_data["other_files"] or []),
-        ]
-        return {
-            "description": self.cleaned_data["description"],
-            "files": [
-                {"name": f.original_name, "key": f.name, "size": f.size} for f in files
-            ],
-        }
+        document = S3Document(description=self.cleaned_data["description"])
+        self._set_file(document, "main_file", self.cleaned_data["input_file"])
+        document.save()
+
+        for file in self.cleaned_data["other_files"]:
+            attachment = S3Attachment(document=document)
+            self._set_file(attachment, "file", file)
+            attachment.save()
+
+        return document
+
+    def _set_file(self, instance, field_name, file):
+        if isinstance(file, UploadedFile):
+            setattr(instance, field_name, file)
+            return
+
+        # Assigning the S3 file itself would download it and upload it again.
+        # With a name, Django only stores the name.
+        field = instance._meta.get_field(field_name)
+        name = field.generate_filename(instance, file.original_name)
+        name = field.storage.get_available_name(name, max_length=field.max_length)
+        copy_object(file.name, name)
+        setattr(instance, field_name, name)
+
+        # After the commit, so the upload is still there when saving fails.
+        temporary_key = file.name
+        transaction.on_commit(lambda: delete_object(temporary_key))
 
 
 class AccessibilityDemoForm(UploadSizeLimitMixin, FileFormMixin, forms.Form):

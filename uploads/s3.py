@@ -1,8 +1,10 @@
 """Helpers for the optional direct-to-S3 upload demo."""
 
+import posixpath
 from importlib.util import find_spec
 
 from django.conf import settings
+from django.core.files.storage import default_storage
 
 # Browser origins that may upload to the bucket: the runserver addresses.
 DEFAULT_CORS_ORIGINS = ["http://127.0.0.1:8000", "http://localhost:8000"]
@@ -33,6 +35,42 @@ def get_s3_client():
 
     storage = S3Boto3Storage()
     return storage.connection.meta.client, storage.bucket_name
+
+
+def get_document_storage():
+    """
+    Where ``S3Document`` and ``S3Attachment`` keep their files. Falls back to the
+    default storage when S3 is off, so the models also load without the extras.
+    """
+    if not s3_uploads_enabled():
+        return default_storage
+
+    from storages.backends.s3boto3 import S3Boto3Storage
+
+    # django-storages overwrites a file with the same name by default. The
+    # download links are presigned and valid for 5 minutes.
+    return S3Boto3Storage(file_overwrite=False, querystring_expire=300)
+
+
+def is_uploaded_key(key: str, s3_upload_dir: str) -> bool:
+    """
+    Whether ``key`` is an upload for ``s3_upload_dir``. The browser sends the
+    keys, so without this check a user could take any object in the bucket.
+    """
+    return posixpath.normpath(key) == key and key.startswith(
+        upload_prefix(s3_upload_dir)
+    )
+
+
+def copy_object(source_key: str, target_key: str) -> None:
+    """Copy within the bucket; the data doesn't pass through Django."""
+    client, bucket = get_s3_client()
+    client.copy({"Bucket": bucket, "Key": source_key}, bucket, target_key)
+
+
+def delete_object(key: str) -> None:
+    client, bucket = get_s3_client()
+    client.delete_object(Bucket=bucket, Key=key)
 
 
 def list_uploaded_files(s3_upload_dir: str, limit: int = 50) -> list[dict]:

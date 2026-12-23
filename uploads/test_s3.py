@@ -12,13 +12,16 @@ import json
 import unittest
 from importlib.util import find_spec
 from io import StringIO
+from unittest import mock
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils.html import escape
 
-from .s3 import DEFAULT_CORS_ORIGINS
+from .models import S3Attachment, S3Document
+from .s3 import DEFAULT_CORS_ORIGINS, get_document_storage
 
 HAS_S3_EXTRAS = all(find_spec(n) for n in ("boto3", "storages", "moto"))
 
@@ -36,6 +39,18 @@ S3_SETTINGS = {
 }
 
 
+def use_s3_storage(test_case):
+    """
+    Use the S3 settings of the test for the models. Django chose their storage
+    when it started, and then S3 was probably off.
+    """
+    for model, field_name in [(S3Document, "main_file"), (S3Attachment, "file")]:
+        field = model._meta.get_field(field_name)
+        test_case.enterContext(
+            mock.patch.object(field, "storage", get_document_storage())
+        )
+
+
 @unittest.skipUnless(HAS_S3_EXTRAS, "the s3 dependency group is not installed")
 @override_settings(**S3_SETTINGS)
 class S3UploadTests(TestCase):
@@ -46,6 +61,30 @@ class S3UploadTests(TestCase):
 
         self.s3 = boto3.client("s3", region_name="us-east-1")
         call_command("setup_s3_bucket", stdout=StringIO())
+        use_s3_storage(self)
+
+    def keys(self):
+        objects = self.s3.list_objects_v2(Bucket=BUCKET).get("Contents", [])
+        return sorted(o["Key"] for o in objects)
+
+    def read(self, field_file):
+        """Read the object directly, without django-storages."""
+        response = self.s3.get_object(Bucket=BUCKET, Key=field_file.name)
+        return response["Body"].read()
+
+    def submit(self, main, others=(), description="hello"):
+        # The files are moved when the transaction is committed.
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                reverse("s3_demo"),
+                {
+                    "description": description,
+                    "form_id": "33333333-3333-3333-3333-333333333333",
+                    "input_file-uploads": json.dumps([main]),
+                    "other_files-uploads": json.dumps(list(others)),
+                },
+                follow=True,
+            )
 
     def s3_upload(self, filename: str, content: bytes) -> dict:
         """Upload ``content`` like file_form.js does; return its ``-uploads`` entry."""
@@ -106,28 +145,108 @@ class S3UploadTests(TestCase):
         rule = self.s3.get_bucket_cors(Bucket=BUCKET)["CORSRules"][0]
         self.assertEqual(rule["AllowedOrigins"], ["http://example.test"])
 
-    def test_form_with_s3_uploads(self):
+    def test_save_moves_the_files(self):
         main = self.s3_upload("main.txt", b"main")
         others = [self.s3_upload("a.txt", b"aa"), self.s3_upload("b.txt", b"bbb")]
 
+        response = self.submit(main, others)
+        self.assertContains(response, "Saved &#x27;hello&#x27;")
+
+        document = S3Document.objects.get()
+        self.assertEqual(self.read(document.main_file), b"main")
+        self.assertEqual(
+            [self.read(a.file) for a in document.attachments.order_by("pk")],
+            [b"aa", b"bbb"],
+        )
+        # Nothing is left under the temporary prefix.
+        self.assertEqual(
+            self.keys(),
+            ["attachments/a.txt", "attachments/b.txt", "documents/main.txt"],
+        )
+        self.assertRegex(document.main_file.url, r"[?&](X-Amz-)?Signature=")
+        self.assertContains(response, f'href="{escape(document.main_file.url)[:40]}')
+
+    def test_save_does_not_overwrite_a_file_with_the_same_name(self):
+        self.submit(self.s3_upload("same.txt", b"first"), description="first")
+        self.submit(self.s3_upload("same.txt", b"second"), description="second")
+
+        for description in ["first", "second"]:
+            document = S3Document.objects.get(description=description)
+            self.assertEqual(self.read(document.main_file), description.encode())
+
+    def test_only_accepts_uploads_of_this_form(self):
+        upload = self.s3_upload("main.txt", b"main")
+        self.submit(upload, description="other user")
+        saved_key = S3Document.objects.get().main_file.name
+        upload = self.s3_upload("main.txt", b"main")
+
+        for name in [
+            saved_key,
+            f"temp_uploads/s3_example/../../{saved_key}",
+            f"temp_uploads/s3_example_2/../../{saved_key}",
+        ]:
+            # An object with exactly this key, because S3 allows dots in a key.
+            self.s3.put_object(Bucket=BUCKET, Key=name, Body=b"main")
+            keys = self.keys()
+
+            for field_name, main, others in [
+                ("input_file", {**upload, "name": name}, []),
+                ("other_files", upload, [{**upload, "name": name}]),
+            ]:
+                with self.subTest(name=name, field_name=field_name):
+                    response = self.submit(main, others)
+                    self.assertFormError(
+                        response.context["form"],
+                        field_name,
+                        "This is not a file that you uploaded here.",
+                    )
+                    self.assertEqual(self.keys(), keys)
+
+        self.assertEqual(S3Document.objects.count(), 1)
+
+    def test_does_not_accept_a_placeholder(self):
+        response = self.submit(
+            {"type": "placeholder", "id": "1", "name": "x.txt", "size": 1}
+        )
+        self.assertFormError(
+            response.context["form"],
+            "input_file",
+            "This is not a file that you uploaded here.",
+        )
+
+    def test_submit_twice(self):
+        main = self.s3_upload("main.txt", b"main")
+        self.submit(main)
+        response = self.submit(main)
+
+        self.assertContains(response, "The uploaded files are gone.")
+        self.assertEqual(S3Document.objects.count(), 1)
+        self.assertEqual(self.read(S3Document.objects.get().main_file), b"main")
+
+    def test_uploads_are_kept_when_saving_fails(self):
+        main = self.s3_upload("main.txt", b"main")
+
+        with (
+            mock.patch.object(S3Document, "save", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            self.submit(main)
+
+        self.assertIn(main["name"], self.keys())
+
+    def test_save_without_javascript(self):
         response = self.client.post(
             reverse("s3_demo"),
             {
                 "description": "hello",
-                "form_id": "33333333-3333-3333-3333-333333333333",
-                "input_file-uploads": json.dumps([main]),
-                "other_files-uploads": json.dumps(others),
+                "input_file": SimpleUploadedFile("main.txt", b"main"),
+                "other_files": [SimpleUploadedFile("a.txt", b"aa")],
             },
-            follow=True,
         )
-        self.assertContains(
-            response, "main.txt (4 bytes, s3 key temp_uploads/s3_example/main.txt)"
-        )
-        self.assertContains(response, "a.txt (2 bytes")
-        self.assertContains(response, "b.txt (3 bytes")
-
-        body = self.s3.get_object(Bucket=BUCKET, Key="temp_uploads/s3_example/a.txt")
-        self.assertEqual(body["Body"].read(), b"aa")
+        self.assertRedirects(response, reverse("s3_demo"))
+        document = S3Document.objects.get()
+        self.assertEqual(self.read(document.main_file), b"main")
+        self.assertEqual(self.read(document.attachments.get().file), b"aa")
 
     def test_same_filename_gets_a_new_key(self):
         first = self.s3_upload("same.txt", b"1")
@@ -146,7 +265,7 @@ class S3UploadTests(TestCase):
 
     def test_file_list_is_empty_at_first(self):
         response = self.client.get(reverse("s3_demo"))
-        self.assertContains(response, "No files uploaded yet.")
+        self.assertContains(response, "No temporary uploads.")
 
     def test_file_list_shows_uploads_with_presigned_links(self):
         self.s3_upload("old.txt", b"old")
