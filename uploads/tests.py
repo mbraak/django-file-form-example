@@ -261,6 +261,65 @@ class TusFlowTests(TestCase):
         self.assertContains(response, "Received files: a.txt, b.txt")
 
 
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT, DEBUG=True)
+class DocumentAdminTests(TestCase):
+    """With DEBUG on, the admin logs in by itself."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        get_upload_path().mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TEMP_MEDIA_ROOT, ignore_errors=True)
+
+    def test_add_and_change(self):
+        form_id = "44444444-4444-4444-4444-444444444444"
+        tus_upload(self.client, form_id, "main_file", "report.txt", b"report")
+        tus_upload(self.client, form_id, "attachments", "one.txt", b"1")
+        tus_upload(self.client, form_id, "attachments", "two.txt", b"2")
+
+        list_url = reverse("admin:uploads_document_changelist")
+        response = self.client.post(
+            reverse("admin:uploads_document_add"),
+            {"title": "Report", "form_id": form_id},
+        )
+        self.assertRedirects(response, list_url)
+
+        document = Document.objects.get()
+        self.assertEqual(document.main_file.read(), b"report")
+        one, two = document.attachments.order_by("pk")
+        self.assertEqual([one.file.read(), two.file.read()], [b"1", b"2"])
+        self.assertEqual(TemporaryUploadedFile.objects.count(), 0)
+
+        # Replace the main file and remove an attachment.
+        form_id = "55555555-5555-5555-5555-555555555555"
+        tus_upload(self.client, form_id, "main_file", "new.txt", b"new")
+        kept = [{"name": one.file.name, "size": 1, "type": "existing"}]
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("admin:uploads_document_change", args=[document.pk]),
+                {
+                    "title": "Changed",
+                    "form_id": form_id,
+                    "main_file-uploads": "[]",
+                    "attachments-uploads": json.dumps(kept),
+                },
+            )
+        self.assertRedirects(response, list_url)
+
+        changed = Document.objects.get()
+        self.assertEqual(changed.title, "Changed")
+        self.assertEqual(changed.main_file.read(), b"new")
+        self.assertEqual(changed.attachments.get(), one)
+        storage = document.main_file.storage
+        self.assertFalse(storage.exists(document.main_file.name))
+        self.assertFalse(storage.exists(two.file.name))
+
+
 class DebugAdminLoginTests(TestCase):
     @override_settings(DEBUG=True)
     def test_admin_needs_no_login_in_debug(self):

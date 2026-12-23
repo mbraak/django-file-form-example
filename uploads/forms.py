@@ -55,7 +55,9 @@ class DocumentForm(FileFormMixin, forms.ModelForm):
 
     When editing, the widget starts with the saved files. ``ModelForm`` takes
     care of ``main_file``; ``attachments`` is not a model field, so the form
-    passes the saved files as initial data and compares them in ``save``.
+    passes the saved files as initial data and compares them when saving.
+
+    The admin uses this form too, see ``DocumentAdmin``.
     """
 
     attachments = MultipleUploadedFileField(required=False)
@@ -74,14 +76,17 @@ class DocumentForm(FileFormMixin, forms.ModelForm):
 
     @transaction.atomic
     def save(self, commit=True):
-        document = super().save(commit=commit)
+        return super().save(commit=commit)
 
-        if commit:
-            self._delete_replaced_main_file(document)
-            self._save_attachments(document)
-            self.delete_temporary_files()
-
-        return document
+    def _save_m2m(self):
+        """
+        Runs after the document is saved: in ``save``, or with ``commit=False``
+        when the caller calls ``save_m2m``, as the admin does.
+        """
+        super()._save_m2m()
+        self._delete_replaced_main_file(self.instance)
+        self._save_attachments(self.instance)
+        self.delete_temporary_files()
 
     def _delete_replaced_main_file(self, document):
         old_file = self.initial.get("main_file")
