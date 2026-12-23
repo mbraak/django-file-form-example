@@ -17,14 +17,15 @@ uv run python manage.py runserver
 
 Then open <http://127.0.0.1:8000/>.
 
-| URL               | What it shows                                                |
-| ----------------- | ------------------------------------------------------------ |
-| `/simple/`        | Plain `forms.Form` with a single and a multiple upload field |
-| `/documents/new/` | `ModelForm` that saves a `Document` plus `Attachment` rows   |
-| `/`               | List of saved documents                                      |
-| `/accessibility/` | Demo of the keyboard and screen reader support               |
-| `/s3/`            | Direct browser-to-S3 uploads (optional, see below)           |
-| `/admin/`         | Django admin (no login needed while `DEBUG` is on)           |
+| URL                     | What it shows                                                |
+| ----------------------- | ------------------------------------------------------------ |
+| `/simple/`              | Plain `forms.Form` with a single and a multiple upload field |
+| `/documents/new/`       | `ModelForm` that saves a `Document` plus `Attachment` rows   |
+| `/documents/<id>/edit/` | The same form, starting with the saved files                 |
+| `/`                     | List of saved documents                                      |
+| `/accessibility/`       | Demo of the keyboard and screen reader support               |
+| `/s3/`                  | Direct browser-to-S3 uploads (optional, see below)           |
+| `/admin/`               | Django admin (no login needed while `DEBUG` is on)           |
 
 Run the tests with `uv run python manage.py test`. The S3 tests are skipped
 unless the `s3` dependency group is installed, and the browser tests unless the

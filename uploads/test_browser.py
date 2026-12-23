@@ -11,12 +11,13 @@ import unittest
 from unittest import mock
 
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.core.files.base import ContentFile
 from django.test import override_settings, tag
 from django.urls import reverse
 from django_file_form.django_util import get_upload_path
 from django_file_form.models import TemporaryUploadedFile
 
-from .models import Document
+from .models import Attachment, Document
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -35,12 +36,6 @@ def text_file(name: str, content: bytes = b"content"):
 class BrowserTests(StaticLiveServerTestCase):
     @classmethod
     def setUpClass(cls):
-        media_root = cls.enterClassContext(
-            tempfile.TemporaryDirectory(prefix="dff-example-browser-test-")
-        )
-        cls.enterClassContext(override_settings(MEDIA_ROOT=media_root))
-        get_upload_path().mkdir(parents=True, exist_ok=True)
-
         # Playwright's sync API runs an event loop in this thread, which makes
         # Django refuse to use the ORM here.
         cls.enterClassContext(
@@ -53,14 +48,29 @@ class BrowserTests(StaticLiveServerTestCase):
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
+        # A new directory for each test, so Django doesn't have to rename files.
+        media_root = self.enterContext(
+            tempfile.TemporaryDirectory(prefix="dff-example-browser-test-")
+        )
+        self.enterContext(override_settings(MEDIA_ROOT=media_root))
+        get_upload_path().mkdir(parents=True)
+
         self.page = self.browser.new_page()
         self.addCleanup(self.page.close)
 
         self.page_errors = []
         self.page.on("pageerror", self.page_errors.append)
 
-    def open(self, url_name):
-        self.page.goto(self.live_server_url + reverse(url_name))
+    def open(self, url_name, *args):
+        self.page.goto(self.live_server_url + reverse(url_name, args=args))
+
+    def create_document(self):
+        document = Document(title="Report")
+        document.main_file.save("report.txt", ContentFile(b"report"))
+        for name in ["one.txt", "two.txt"]:
+            attachment = Attachment(document=document)
+            attachment.file.save(name, ContentFile(name.encode()))
+        return document
 
     def choose_files(self, field_name, *files):
         self.page.locator(f'input[type="file"][name="{field_name}"]').set_input_files(
@@ -169,3 +179,72 @@ class BrowserTests(StaticLiveServerTestCase):
         with Document.objects.get().main_file.open() as main_file:
             self.assertEqual(main_file.read(), b"report")
         self.assert_no_page_errors()
+
+    def test_edit_document(self):
+        document = self.create_document()
+        storage = document.main_file.storage
+        one, two = document.attachments.order_by("pk")
+
+        self.open("document_detail", document.pk)
+        self.page.get_by_role("link", name="Edit").click()
+        for filename in ["report.txt", "one.txt", "two.txt"]:
+            self.expect_uploaded(filename)
+
+        self.file_row("two.txt").get_by_role("button", name="Delete").click()
+        expect(self.file_row("two.txt")).to_have_count(0)
+        self.choose_files("main_file", text_file("new.txt", b"new"))
+        self.expect_uploaded("new.txt")
+        expect(self.file_row("report.txt")).to_have_count(0)
+        self.choose_files("attachments", text_file("three.txt", b"three"))
+        self.expect_uploaded("three.txt")
+
+        # The changes survive a validation error, and nothing is saved yet.
+        self.page.get_by_label("Title").fill("   ")
+        self.page.get_by_role("button", name="Save document").click()
+        expect(self.page.locator(".errorlist")).to_have_text("This field is required.")
+        for filename in ["new.txt", "one.txt", "three.txt"]:
+            self.expect_uploaded(filename)
+        expect(self.page.locator(".dff-file")).to_have_count(3)
+        self.assertTrue(storage.exists(document.main_file.name))
+        self.assertTrue(storage.exists(two.file.name))
+
+        self.page.get_by_label("Title").fill("Changed")
+        self.page.get_by_role("button", name="Save document").click()
+        expect(self.page.get_by_role("heading", name="Changed")).to_be_visible()
+
+        edited = Document.objects.get()
+        with edited.main_file.open() as main_file:
+            self.assertEqual(main_file.read(), b"new")
+        kept, added = edited.attachments.order_by("pk")
+        self.assertEqual(kept, one)
+        self.assertTrue(storage.exists(one.file.name))
+        with added.file.open() as added_file:
+            self.assertEqual(added_file.read(), b"three")
+
+        # The replaced and the deleted file are gone from storage.
+        self.assertFalse(storage.exists(document.main_file.name))
+        self.assertFalse(storage.exists(two.file.name))
+        self.assertEqual(TemporaryUploadedFile.objects.count(), 0)
+        self.assert_no_page_errors()
+
+    def test_edit_document_without_javascript(self):
+        """Saved files are kept when the widget can't list them."""
+        document = self.create_document()
+        attachments = list(document.attachments.order_by("pk"))
+
+        context = self.browser.new_context(java_script_enabled=False)
+        self.addCleanup(context.close)
+        self.page = context.new_page()
+
+        self.open("document_update", document.pk)
+        expect(self.page.locator(".dff-file")).to_have_count(0)
+        self.page.get_by_label("Title").fill("Changed")
+        self.page.get_by_role("button", name="Save document").click()
+        expect(self.page.get_by_role("heading", name="Changed")).to_be_visible()
+
+        edited = Document.objects.get()
+        with edited.main_file.open() as main_file:
+            self.assertEqual(main_file.read(), b"report")
+        self.assertEqual(list(edited.attachments.order_by("pk")), attachments)
+        for attachment in attachments:
+            self.assertTrue(attachment.file.storage.exists(attachment.file.name))

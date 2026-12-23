@@ -3,8 +3,8 @@ Two ways of using django-file-form:
 
 * ``SimpleUploadForm`` is a plain ``forms.Form``. The view decides what to do
   with the uploaded files.
-* ``DocumentForm`` is a ``ModelForm``. Its ``save`` stores the main file on
-  the model and creates an ``Attachment`` per extra file.
+* ``DocumentForm`` is a ``ModelForm``, for creating and editing. Its ``save``
+  stores the main file on the model and keeps an ``Attachment`` per extra file.
 
 In both cases the form must:
 
@@ -18,6 +18,8 @@ In both cases the form must:
 """
 
 from django import forms
+from django.db import transaction
+from django.db.models.fields.files import FieldFile
 from django_file_form.forms import (
     FileFormMixin,
     MultipleUploadedFileField,
@@ -48,6 +50,14 @@ class SimpleUploadForm(FileFormMixin, forms.Form):
 
 
 class DocumentForm(FileFormMixin, forms.ModelForm):
+    """
+    Creates or edits a document.
+
+    When editing, the widget starts with the saved files. ``ModelForm`` takes
+    care of ``main_file``; ``attachments`` is not a model field, so the form
+    passes the saved files as initial data and compares them in ``save``.
+    """
+
     attachments = MultipleUploadedFileField(required=False)
 
     class Meta:
@@ -55,16 +65,52 @@ class DocumentForm(FileFormMixin, forms.ModelForm):
         fields = ["title", "main_file"]
         field_classes = {"main_file": UploadedFileField}
 
+    def __init__(self, *args, instance=None, initial=None, **kwargs):
+        if instance and instance.pk:
+            files = [attachment.file for attachment in instance.attachments.all()]
+            initial = {"attachments": files, **(initial or {})}
+
+        super().__init__(*args, instance=instance, initial=initial, **kwargs)
+
+    @transaction.atomic
     def save(self, commit=True):
         document = super().save(commit=commit)
 
         if commit:
-            for uploaded_file in self.cleaned_data["attachments"] or []:
-                Attachment.objects.create(document=document, file=uploaded_file)
-
+            self._delete_replaced_main_file(document)
+            self._save_attachments(document)
             self.delete_temporary_files()
 
         return document
+
+    def _delete_replaced_main_file(self, document):
+        old_file = self.initial.get("main_file")
+
+        if old_file and old_file.name != document.main_file.name:
+            delete_file_on_commit(old_file)
+
+    def _save_attachments(self, document):
+        # The saved files that the user kept, plus the new uploads.
+        files = self.cleaned_data["attachments"] or []
+        kept_names = {f.name for f in files if isinstance(f, FieldFile)}
+
+        for attachment in document.attachments.exclude(file__in=kept_names):
+            attachment.delete()
+            delete_file_on_commit(attachment.file)
+
+        for uploaded_file in files:
+            if not isinstance(uploaded_file, FieldFile):
+                Attachment.objects.create(document=document, file=uploaded_file)
+
+
+def delete_file_on_commit(field_file):
+    """
+    Delete a file from storage; Django keeps it when its row changes or goes.
+
+    Waits for the commit, because deleting a file can't be rolled back.
+    """
+    storage, name = field_file.storage, field_file.name
+    transaction.on_commit(lambda: storage.delete(name))
 
 
 class S3UploadForm(FileFormMixin, forms.Form):

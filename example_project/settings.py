@@ -68,6 +68,10 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # A file instead of the default in-memory test database. In memory, the
+        # threads of the live server in the browser tests share one connection,
+        # and uploads at the same time disturb each other's transactions.
+        "TEST": {"NAME": BASE_DIR / "test_db.sqlite3"},
     }
 }
 

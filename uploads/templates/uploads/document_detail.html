@@ -16,5 +16,8 @@
     {% else %}
         <p>None.</p>
     {% endif %}
-    <p><a href="{% url 'document_list' %}">Back to list</a></p>
+    <p>
+        <a href="{% url 'document_update' object.pk %}">Edit</a> ·
+        <a href="{% url 'document_list' %}">Back to list</a>
+    </p>
 {% endblock %}
