@@ -249,6 +249,47 @@ class BrowserTests(BrowserTestCase):
         self.assertEqual(TemporaryUploadedFile.objects.count(), 0)
         self.assert_no_page_errors()
 
+    def check_two_tabs(self, url_name, button):
+        """Saving an old page keeps the attachments added in another tab."""
+        document = self.create_document()
+        first_tab = self.page
+        self.open(url_name, document.pk)
+        self.expect_uploaded("two.txt")
+
+        self.page = self.browser.new_page()
+        self.open(url_name, document.pk)
+        self.choose_files("attachments", text_file("three.txt"))
+        self.expect_uploaded("three.txt")
+        self.page.get_by_role("button", name=button, exact=True).click()
+        self.page.wait_for_url(lambda url: not url.endswith(("/edit/", "/change/")))
+        self.page.close()
+        self.assertEqual(document.attachments.count(), 3)
+
+        # Also after a validation error, which renders the page again.
+        self.page = first_tab
+        self.file_row("two.txt").get_by_role("button", name="Delete").click()
+        expect(self.file_row("two.txt")).to_have_count(0)
+        self.page.get_by_label("Title").fill("   ")
+        self.page.get_by_role("button", name=button, exact=True).click()
+        expect(self.page.locator(".errorlist")).to_have_text("This field is required.")
+        self.expect_uploaded("one.txt")
+        self.page.get_by_label("Title").fill("Changed")
+        self.page.get_by_role("button", name=button, exact=True).click()
+        self.page.wait_for_url(lambda url: not url.endswith(("/edit/", "/change/")))
+
+        document.refresh_from_db()
+        self.assertEqual(document.title, "Changed")
+        names = [a.file.name for a in document.attachments.order_by("pk")]
+        self.assertEqual(names, ["attachments/one.txt", "attachments/three.txt"])
+        self.assert_no_page_errors()
+
+    def test_edit_document_in_two_tabs(self):
+        self.check_two_tabs("document_update", "Save document")
+
+    @override_settings(DEBUG=True)
+    def test_admin_in_two_tabs(self):
+        self.check_two_tabs("admin:uploads_document_change", "Save")
+
     def test_edit_document_without_javascript(self):
         """Saved files are kept when the widget can't list them."""
         document = self.create_document()

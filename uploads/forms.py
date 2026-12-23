@@ -104,10 +104,15 @@ class DocumentForm(UploadSizeLimitMixin, FileFormMixin, forms.ModelForm):
     care of ``main_file``; ``attachments`` is not a model field, so the form
     passes the saved files as initial data and compares them when saving.
 
+    ``shown_attachments`` has the ids of the attachments that were on the page.
+    Someone else can add an attachment while the page is open. It isn't in the
+    submitted files either, but that doesn't mean that the user removed it.
+
     The admin uses this form too, see ``DocumentAdmin``.
     """
 
     attachments = MultipleUploadedFileField(required=False)
+    shown_attachments = forms.CharField(required=False, widget=forms.HiddenInput)
 
     class Meta:
         model = Document
@@ -116,8 +121,17 @@ class DocumentForm(UploadSizeLimitMixin, FileFormMixin, forms.ModelForm):
 
     def __init__(self, *args, instance=None, initial=None, **kwargs):
         if instance and instance.pk:
-            files = [attachment.file for attachment in instance.attachments.all()]
-            initial = {"attachments": files, **(initial or {})}
+            # The widget doesn't show files that are missing from storage.
+            attachments = [
+                attachment
+                for attachment in instance.attachments.all()
+                if attachment.file.storage.exists(attachment.file.name)
+            ]
+            initial = {
+                "attachments": [attachment.file for attachment in attachments],
+                "shown_attachments": ",".join(str(a.pk) for a in attachments),
+                **(initial or {}),
+            }
 
         super().__init__(*args, instance=instance, initial=initial, **kwargs)
 
@@ -146,9 +160,12 @@ class DocumentForm(UploadSizeLimitMixin, FileFormMixin, forms.ModelForm):
         files = self.cleaned_data["attachments"] or []
         kept_names = {f.name for f in files if isinstance(f, FieldFile)}
 
+        shown_ids = self.cleaned_data["shown_attachments"].split(",")
+
         for attachment in document.attachments.exclude(file__in=kept_names):
-            attachment.delete()
-            delete_file_on_commit(attachment.file)
+            if str(attachment.pk) in shown_ids:
+                attachment.delete()
+                delete_file_on_commit(attachment.file)
 
         for uploaded_file in files:
             if not isinstance(uploaded_file, FieldFile):
