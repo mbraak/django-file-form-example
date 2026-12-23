@@ -28,7 +28,18 @@ Then open <http://127.0.0.1:8000/>.
 | `/admin/`               | Django admin (no login needed while `DEBUG` is on)           |
 
 Run the tests with `uv run python manage.py test`. The S3 tests are skipped
-unless the `s3` dependency group is installed (`uv sync --group s3`).
+unless the `s3` dependency group is installed, and the browser tests unless the
+`browser` group is. To run everything:
+
+```sh
+uv sync --group s3 --group browser
+uv run playwright install chromium
+uv run python manage.py test
+```
+
+The browser tests (`uploads/test_browser.py`) use the upload widget in Chromium
+with [Playwright](https://playwright.dev/python/). Add `--tag browser` to run
+only those, or `--exclude-tag browser` to leave them out.
 
 ## Optional: direct uploads to S3
 
