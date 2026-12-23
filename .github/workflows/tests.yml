@@ -31,8 +31,11 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Install dependencies
-        # Includes the optional S3 group, so the moto-based S3 tests run too.
-        run: uv sync --locked --group s3
+        # Includes the optional groups, so the S3 and browser tests run too.
+        run: uv sync --locked --group s3 --group browser
+
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
 
       - name: Run Django checks
         run: uv run python manage.py check
