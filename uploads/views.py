@@ -1,7 +1,13 @@
 from django.contrib import messages
 from django.shortcuts import render
 from django.urls import reverse_lazy
-from django.views.generic import CreateView, DetailView, FormView, ListView
+from django.views.generic import (
+    CreateView,
+    DetailView,
+    FormView,
+    ListView,
+    UpdateView,
+)
 
 from .forms import AccessibilityDemoForm, DocumentForm, S3UploadForm, SimpleUploadForm
 from .models import Document
@@ -22,12 +28,21 @@ class SimpleUploadView(FormView):
         return super().form_valid(form)
 
 
-class DocumentCreateView(CreateView):
+class DocumentFormMixin:
+    model = Document
     template_name = "uploads/document_form.html"
     form_class = DocumentForm
 
     def get_success_url(self):
         return reverse_lazy("document_detail", kwargs={"pk": self.object.pk})
+
+
+class DocumentCreateView(DocumentFormMixin, CreateView):
+    pass
+
+
+class DocumentUpdateView(DocumentFormMixin, UpdateView):
+    pass
 
 
 class DocumentListView(ListView):

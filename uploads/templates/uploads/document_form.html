@@ -1,12 +1,18 @@
 {% extends "uploads/base.html" %}
 
-{% block title %}New document · django-file-form example{% endblock %}
+{% block title %}{% if object %}Edit{% else %}New{% endif %} document · django-file-form example{% endblock %}
 
 {% block content %}
-    <h1>New document</h1>
+    <h1>{% if object %}Edit{% else %}New{% endif %} document</h1>
     <p>
         A <code>ModelForm</code>. The main file is saved on the
         <code>Document</code>, each extra file becomes an <code>Attachment</code>.
     </p>
+    {% if object %}
+        <p>
+            The widget starts with the saved files. Choose another main file to
+            replace it; add or delete attachments. Nothing changes until you save.
+        </p>
+    {% endif %}
     {% include "uploads/_upload_form.html" with form_id="document-form" submit_label="Save document" %}
 {% endblock %}

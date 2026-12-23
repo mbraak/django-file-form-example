@@ -4,6 +4,7 @@ then submit the form with the resulting form_id.
 """
 
 import base64
+import json
 import shutil
 import tempfile
 
@@ -137,6 +138,106 @@ class TusFlowTests(TestCase):
         document = Document.objects.get()
         self.assertRedirects(response, reverse("document_detail", args=[document.pk]))
         self.assertEqual(document.attachments.count(), 2)
+
+    def create_document(self):
+        self.client.post(
+            reverse("document_create"),
+            {
+                "title": "Report",
+                "main_file": SimpleUploadedFile("report.txt", b"report"),
+                "attachments": [
+                    SimpleUploadedFile("one.txt", b"1"),
+                    SimpleUploadedFile("two.txt", b"2"),
+                ],
+            },
+        )
+        return Document.objects.get()
+
+    def edit_document(self, document, *, keep, **data):
+        """Post the edit form; ``keep`` has the saved files per upload field."""
+        for field_name, files in keep.items():
+            data[f"{field_name}-uploads"] = json.dumps(
+                [{"name": f.name, "size": f.size, "type": "existing"} for f in files]
+            )
+
+        # Files are deleted from storage on commit.
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                reverse("document_update", args=[document.pk]), data
+            )
+
+    def test_edit_form_starts_with_saved_files(self):
+        document = self.create_document()
+        form = self.client.get(reverse("document_update", args=[document.pk])).context[
+            "form"
+        ]
+
+        self.assertEqual(
+            json.loads(form["main_file-uploads"].value()),
+            [{"name": document.main_file.name, "size": 6, "type": "existing"}],
+        )
+        self.assertCountEqual(
+            [f["name"] for f in json.loads(form["attachments-uploads"].value())],
+            [a.file.name for a in document.attachments.all()],
+        )
+
+    def test_edit_keeps_files(self):
+        document = self.create_document()
+        attachments = list(document.attachments.all())
+        response = self.edit_document(
+            document,
+            title="Renamed",
+            keep={
+                "main_file": [document.main_file],
+                "attachments": [a.file for a in attachments],
+            },
+        )
+        self.assertRedirects(response, reverse("document_detail", args=[document.pk]))
+
+        edited = Document.objects.get()
+        self.assertEqual(edited.title, "Renamed")
+        self.assertEqual(edited.main_file.name, document.main_file.name)
+        self.assertEqual(edited.main_file.read(), b"report")
+        self.assertCountEqual(edited.attachments.all(), attachments)
+        for attachment in attachments:
+            self.assertTrue(attachment.file.storage.exists(attachment.file.name))
+
+    def test_edit_replaces_and_removes_files(self):
+        document = self.create_document()
+        one, two = document.attachments.order_by("pk")
+        form_id = "33333333-3333-3333-3333-333333333333"
+        tus_upload(self.client, form_id, "main_file", "new.txt", b"new")
+        tus_upload(self.client, form_id, "attachments", "three.txt", b"3")
+
+        self.edit_document(
+            document,
+            title="Report",
+            form_id=form_id,
+            keep={"main_file": [], "attachments": [one.file]},
+        )
+
+        edited = Document.objects.get()
+        self.assertEqual(edited.main_file.read(), b"new")
+        self.assertEqual(
+            [a.file.read() for a in edited.attachments.order_by("pk")], [b"1", b"3"]
+        )
+        # The old files are gone from storage too.
+        storage = document.main_file.storage
+        self.assertFalse(storage.exists(document.main_file.name))
+        self.assertFalse(storage.exists(two.file.name))
+        self.assertEqual(TemporaryUploadedFile.objects.count(), 0)
+
+    def test_edit_requires_main_file(self):
+        document = self.create_document()
+        response = self.edit_document(
+            document, title="Report", keep={"main_file": [], "attachments": []}
+        )
+        self.assertFormError(
+            response.context["form"], "main_file", "This field is required."
+        )
+        # Nothing is removed when the form is invalid.
+        self.assertEqual(Document.objects.get().attachments.count(), 2)
+        self.assertTrue(document.main_file.storage.exists(document.main_file.name))
 
     def test_missing_required_file_shows_error(self):
         response = self.client.post(reverse("document_create"), {"title": "No file"})
