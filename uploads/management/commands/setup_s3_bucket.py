@@ -29,7 +29,7 @@ class Command(BaseCommand):
     def handle(self, *args, origins=None, **options):
         if not s3_uploads_enabled():
             raise CommandError(
-                "Install requirements-s3.txt and set AWS_STORAGE_BUCKET_NAME first."
+                "Run `uv sync --group s3` and set AWS_STORAGE_BUCKET_NAME first."
             )
 
         from django.conf import settings
