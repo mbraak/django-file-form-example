@@ -11,6 +11,9 @@ resolution-markers = [
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P3D"
 
+[options.exclude-newer-package]
+django-file-form = "2026-12-24T00:00:00Z"
+
 [[package]]
 name = "annotated-types"
 version = "0.8.0"
@@ -367,11 +370,11 @@ wheels = [
 
 [[package]]
 name = "django-file-form"
-version = "5.2.0"
+version = "5.2.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f4/4a/6d0f17dd2d03802439aab345d9bae00b566579bdfe499567383b7fa01c46/django_file_form-5.2.0.tar.gz", hash = "sha256:534c8f41114e3f93c2797baf676e5146157ffba24b35e99ee850fb81f87c62bf", size = 197743, upload-time = "2026-11-08T14:56:50.502Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/29/7c7a16760e79a0c577c367e1d01f7fab486537534d1bc33eabdff0b56fb4/django_file_form-5.2.1.tar.gz", hash = "sha256:bd7efe6b1ab830c9e0682d81bad082fef9f7be811921cb5fc80c1003962aca99", size = 164230, upload-time = "2026-12-23T13:30:17.98Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0c/56/953d068f0d4607490ce4eb6a2c5fcd3378c28b399c034979cdea3f0297dd/django_file_form-5.2.0-py3-none-any.whl", hash = "sha256:a70a788624b4d71fa3757efdcc802aace72792d895f12d23361d63322cf55346", size = 214160, upload-time = "2026-11-08T14:56:48.728Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/3c/436a53e366ea1bdb1815a83dadfadbbd3a3bb45dbcf50908d6f70535470d/django_file_form-5.2.1-py3-none-any.whl", hash = "sha256:d8011eb406cc2a4c4a3ef800eed181c69793f1ad4a06ff48a4605efed66d15a1", size = 180465, upload-time = "2026-12-23T13:30:16.391Z" },
 ]
 
 [[package]]

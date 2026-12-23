@@ -23,6 +23,9 @@ s3 = [
 package = false
 # Keep in step with uv.lock: the lockfile records this, so CI must use it too.
 exclude-newer = "3 days"
+# Lets in django-file-form 5.2.1 (released 2026-12-23) before the 3 days are up.
+# Remove this once they have passed; until then it also hides later releases.
+exclude-newer-package = { django-file-form = "2026-12-24T00:00:00Z" }
 
 [tool.ruff]
 target-version = "py314"
