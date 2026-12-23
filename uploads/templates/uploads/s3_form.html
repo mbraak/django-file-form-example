@@ -11,14 +11,33 @@
     </p>
     {% include "uploads/_upload_form.html" with form_id="s3-form" submit_label="Upload" %}
 
-    <h2>Files in the bucket</h2>
+    <h2>Saved documents</h2>
+    {% if documents %}
+        <p>
+            Saving moved the files to their final place in the bucket. Download
+            links are presigned by Django and valid for 5 minutes.
+        </p>
+        <ul class="s3-documents">
+            {% for document in documents %}
+                <li>
+                    {{ document.description }}:
+                    <a href="{{ document.main_file.url }}">{{ document.main_file.name }}</a>{% for attachment in document.attachments.all %},
+                    <a href="{{ attachment.file.url }}">{{ attachment.file.name }}</a>{% endfor %}
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No documents yet.</p>
+    {% endif %}
+
+    <h2>Temporary uploads</h2>
     {% if s3_error %}
         <p class="errorlist">Could not list the bucket: {{ s3_error }}</p>
         <p>Is <code>moto_server</code> running? Run <code>python manage.py setup_s3_bucket</code> after starting it.</p>
     {% elif s3_files %}
         <p>
-            Objects under <code>{{ s3_prefix }}</code>, newest first.
-            Download links are presigned by Django and valid for 5 minutes.
+            Objects under <code>{{ s3_prefix }}</code> that are not saved yet, or
+            that were left behind by an abandoned form, newest first.
         </p>
         <table class="s3-files">
             <thead><tr><th>File</th><th>Size</th><th>Uploaded</th></tr></thead>
@@ -33,7 +52,7 @@
             </tbody>
         </table>
     {% else %}
-        <p>No files uploaded yet.</p>
+        <p>No temporary uploads.</p>
     {% endif %}
 {% endblock %}
 

@@ -1,5 +1,5 @@
 from django.contrib import messages
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.generic import (
     CreateView,
@@ -10,7 +10,7 @@ from django.views.generic import (
 )
 
 from .forms import AccessibilityDemoForm, DocumentForm, S3UploadForm, SimpleUploadForm
-from .models import Document
+from .models import Document, S3Document
 from .s3 import list_uploaded_files, s3_uploads_enabled, upload_prefix
 
 
@@ -71,6 +71,7 @@ class S3UploadView(FormView):
         from botocore.exceptions import BotoCoreError, ClientError
 
         context = super().get_context_data(**kwargs)
+        context["documents"] = S3Document.objects.prefetch_related("attachments")
         context["s3_prefix"] = upload_prefix(S3UploadForm.s3_upload_dir)
         try:
             context["s3_files"] = list_uploaded_files(S3UploadForm.s3_upload_dir)
@@ -79,15 +80,23 @@ class S3UploadView(FormView):
             context["s3_error"] = str(error)
         return context
 
+    def post(self, request, *args, **kwargs):
+        from botocore.exceptions import ClientError
+
+        try:
+            return super().post(request, *args, **kwargs)
+        except ClientError as error:
+            if error.response["ResponseMetadata"]["HTTPStatusCode"] != 404:
+                raise
+            # E.g. the form was submitted twice: the first time moved the files.
+            messages.error(
+                request, "The uploaded files are gone. Please choose them again."
+            )
+            return redirect("s3_demo")
+
     def form_valid(self, form):
-        summary = form.save()
-        files = ", ".join(
-            f"{f['name']} ({f['size']} bytes, s3 key {f['key']})"
-            for f in summary["files"]
-        )
-        messages.success(
-            self.request, f"Received '{summary['description']}' with files: {files}"
-        )
+        document = form.save()
+        messages.success(self.request, f"Saved '{document}'")
         return super().form_valid(form)
 
 

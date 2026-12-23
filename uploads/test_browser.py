@@ -2,22 +2,26 @@
 Browser tests: they use the upload widget (file_form.js) in Chromium against a
 live server. The tests in ``tests.py`` only imitate its requests.
 
-Skipped unless the ``browser`` dependency group is installed.
+Skipped unless the ``browser`` dependency group is installed. The S3 test also
+needs the ``s3`` group.
 """
 
 import os
 import tempfile
 import unittest
+from io import StringIO
 from unittest import mock
 
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.core.files.base import ContentFile
+from django.core.management import call_command
 from django.test import override_settings, tag
 from django.urls import reverse
 from django_file_form.django_util import get_upload_path
 from django_file_form.models import TemporaryUploadedFile
 
-from .models import Attachment, Document
+from .models import Attachment, Document, S3Document
+from .test_s3 import HAS_S3_EXTRAS, S3_SETTINGS, use_s3_storage
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -33,7 +37,7 @@ def text_file(name: str, content: bytes = b"content"):
 
 @tag("browser")
 @unittest.skipUnless(HAS_PLAYWRIGHT, "the browser dependency group is not installed")
-class BrowserTests(StaticLiveServerTestCase):
+class BrowserTestCase(StaticLiveServerTestCase):
     @classmethod
     def setUpClass(cls):
         # Playwright's sync API runs an event loop in this thread, which makes
@@ -88,6 +92,8 @@ class BrowserTests(StaticLiveServerTestCase):
     def assert_no_page_errors(self):
         self.assertEqual([str(error) for error in self.page_errors], [])
 
+
+class BrowserTests(BrowserTestCase):
     def test_upload_and_submit(self):
         # Larger than the widget's chunk size (2.5 MB), so it takes two requests.
         content = bytes(range(256)) * 12_000
@@ -298,4 +304,64 @@ class BrowserTests(StaticLiveServerTestCase):
         self.assertFalse(storage.exists(document.main_file.name))
         self.assertFalse(storage.exists(two.file.name))
         self.assertEqual(TemporaryUploadedFile.objects.count(), 0)
+        self.assert_no_page_errors()
+
+
+@unittest.skipUnless(HAS_S3_EXTRAS, "the s3 dependency group is not installed")
+class S3BrowserTests(BrowserTestCase):
+    """The browser uploads straight to a local S3 server."""
+
+    def setUp(self):
+        super().setUp()
+
+        from moto.server import ThreadedMotoServer
+
+        server = ThreadedMotoServer(ip_address="127.0.0.1", port=0, verbose=False)
+        server.start()
+        self.addCleanup(server.stop)
+        host, port = server.get_host_and_port()
+        self.s3_url = f"http://{host}:{port}"
+
+        self.enterContext(
+            override_settings(**{**S3_SETTINGS, "AWS_S3_ENDPOINT_URL": self.s3_url})
+        )
+        call_command(
+            "setup_s3_bucket", "--origin", self.live_server_url, stdout=StringIO()
+        )
+        use_s3_storage(self)
+
+    def test_upload_and_save(self):
+        # Larger than a part (5 MB), so it takes two requests.
+        content = bytes(range(256)) * 24_000
+        put_urls = []
+        self.page.on(
+            "request",
+            lambda request: (
+                put_urls.append(request.url) if request.method == "PUT" else None
+            ),
+        )
+
+        self.open("s3_demo")
+        self.page.get_by_label("Description").fill("Report")
+        self.choose_files("input_file", text_file("report.txt", content))
+        self.expect_uploaded("report.txt")
+        self.choose_files("other_files", text_file("one.txt", b"one"))
+        self.expect_uploaded("one.txt")
+
+        # Two parts and one part, straight to S3.
+        self.assertEqual(len(put_urls), 3)
+        for url in put_urls:
+            self.assertTrue(url.startswith(self.s3_url))
+
+        self.page.get_by_role("button", name="Upload", exact=True).click()
+        expect(self.page.locator(".messages")).to_have_text("Saved 'Report'")
+        expect(self.page.get_by_text("No temporary uploads.")).to_be_visible()
+
+        link = self.page.get_by_role("link", name="documents/report.txt")
+        response = self.page.request.get(link.get_attribute("href"))
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.body(), content)
+
+        document = S3Document.objects.get()
+        self.assertEqual(document.attachments.get().file.name, "attachments/one.txt")
         self.assert_no_page_errors()

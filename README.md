@@ -48,9 +48,11 @@ browser to an S3 bucket as multipart uploads. Django only signs each part URL
 at `/s3upload/`; the file data never passes through it. See `S3UploadForm` in
 `uploads/forms.py`.
 
-Below the form, the page lists the uploaded objects with download links
-that Django presigns (`list_uploaded_files` in `uploads/s3.py`). The bucket
-stays private, and the browser downloads straight from S3.
+Saving the form creates an `S3Document`, with an `S3Attachment` per extra file.
+The files move from the temporary prefix to their final key with a copy inside
+the bucket, so their data still doesn't pass through Django. The page lists the
+documents with download links that Django presigns. The bucket stays private,
+and the browser downloads straight from S3.
 
 You don't need an AWS account to try it.
 [moto](https://docs.getmoto.org/en/latest/docs/server_mode.html) runs a local
@@ -82,12 +84,16 @@ Things to know:
   `--origin https://your.site` (repeatable) for other origins. A missing
   `ETag` exposure is the usual cause of failing uploads.
 - **moto keeps everything in memory.** After restarting `moto_server`, run
-  `setup_s3_bucket` again. Uploaded files are gone.
-- **Uploaded objects are not cleaned up.** They stay under
-  `temp_uploads/s3_example/` in the bucket. `delete_temporary_files()` and
-  `delete_unused_files` only handle tus uploads. In a real project, copy them
-  to their final key when saving the form, and expire the temporary prefix
-  with a bucket lifecycle rule.
+  `setup_s3_bucket` again. Uploaded files are gone, so the links of documents
+  that you saved before don't work anymore.
+- **Abandoned uploads are not cleaned up.** When a form isn't saved, its files
+  stay under `temp_uploads/s3_example/` in the bucket: `delete_unused_files`
+  only handles tus uploads. In a real project, expire the temporary prefix with
+  a bucket lifecycle rule.
+- **The browser sends the keys of the uploaded files.** `S3UploadForm` only
+  accepts keys under its own temporary prefix, or a user could take any file in
+  the bucket. That prefix is shared by all users here. In a project with
+  accounts, use an `s3_upload_dir` per user.
 - **A real bucket** works the same way. Leave `AWS_S3_ENDPOINT_URL` unset,
   set `AWS_S3_REGION_NAME`, and use real credentials. Run `setup_s3_bucket`
   once, or add the same CORS rule yourself.
