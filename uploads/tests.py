@@ -247,6 +247,38 @@ class TusFlowTests(TestCase):
             response.context["form"], "main_file", "This field is required."
         )
 
+    @override_settings(FILE_FORM_MAX_UPLOAD_SIZE=10)
+    def test_too_large_file_without_javascript(self):
+        too_large = "This file is too large. The maximum size is 10\xa0bytes."
+
+        for field_name in ["main_file", "attachments"]:
+            with self.subTest(field_name=field_name):
+                files = {"main_file": SimpleUploadedFile("ok.txt", b"x" * 10)}
+                files[field_name] = SimpleUploadedFile("large.txt", b"x" * 11)
+                response = self.client.post(
+                    reverse("document_create"), {"title": "Large", **files}
+                )
+                self.assertFormError(
+                    response.context["form"], field_name, f"large.txt: {too_large}"
+                )
+
+        self.assertFalse(Document.objects.exists())
+
+    def test_edit_keeps_files_above_a_lower_limit(self):
+        document = self.create_document()
+        attachments = [a.file for a in document.attachments.all()]
+
+        with override_settings(FILE_FORM_MAX_UPLOAD_SIZE=0):
+            self.edit_document(
+                document,
+                title="Renamed",
+                keep={"main_file": [document.main_file], "attachments": attachments},
+            )
+
+        edited = Document.objects.get()
+        self.assertEqual(edited.title, "Renamed")
+        self.assertEqual(edited.attachments.count(), 2)
+
     def test_accessibility_demo_without_javascript(self):
         response = self.client.post(
             reverse("accessibility"),

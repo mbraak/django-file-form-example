@@ -15,9 +15,10 @@
             onSuccess: function (upload) {
                 console.log("Uploaded", upload.name);
             },
-            onError: function (error, upload) {
-                console.error("Upload failed", upload && upload.name, error);
-            }
+            onError: createUploadErrorHandler(
+                document.getElementById("{{ form_id }}"),
+                "{{ form.too_large_message|escapejs }}"
+            )
         }
     });
 </script>

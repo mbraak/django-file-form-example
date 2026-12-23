@@ -18,8 +18,11 @@ In both cases the form must:
 """
 
 from django import forms
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models.fields.files import FieldFile
+from django.template.defaultfilters import filesizeformat
 from django_file_form.forms import (
     FileFormMixin,
     MultipleUploadedFileField,
@@ -29,7 +32,49 @@ from django_file_form.forms import (
 from .models import Attachment, Document
 
 
-class SimpleUploadForm(FileFormMixin, forms.Form):
+def get_too_large_message():
+    max_size = settings.FILE_FORM_MAX_UPLOAD_SIZE
+    return f"This file is too large. The maximum size is {filesizeformat(max_size)}."
+
+
+def validate_upload_size(value):
+    """
+    Check one or more uploaded files. The tus endpoint already refuses large
+    files, but without JavaScript they are part of the form post.
+    """
+    for file in value if isinstance(value, list) else [value]:
+        # Files that are saved already are fine, also if the limit was higher.
+        if (
+            not isinstance(file, FieldFile)
+            and file.size > settings.FILE_FORM_MAX_UPLOAD_SIZE
+        ):
+            raise ValidationError(
+                "%(name)s: %(message)s",
+                code="too_large",
+                params={"name": file.name, "message": get_too_large_message()},
+            )
+
+
+class UploadSizeLimitMixin:
+    """Shows and checks ``FILE_FORM_MAX_UPLOAD_SIZE`` for the upload fields."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        limit = filesizeformat(settings.FILE_FORM_MAX_UPLOAD_SIZE)
+
+        for field in self.fields.values():
+            if isinstance(field, UploadedFileField):
+                field.validators.append(validate_upload_size)
+                field.help_text = f"{field.help_text} Maximum {limit} per file.".strip()
+
+    # For the JavaScript, see upload_errors.js.
+    @property
+    def too_large_message(self):
+        return get_too_large_message()
+
+
+class SimpleUploadForm(UploadSizeLimitMixin, FileFormMixin, forms.Form):
     description = forms.CharField(max_length=200)
     input_file = UploadedFileField(help_text="A single file.")
     other_files = MultipleUploadedFileField(
@@ -49,7 +94,7 @@ class SimpleUploadForm(FileFormMixin, forms.Form):
         return summary
 
 
-class DocumentForm(FileFormMixin, forms.ModelForm):
+class DocumentForm(UploadSizeLimitMixin, FileFormMixin, forms.ModelForm):
     """
     Creates or edits a document.
 
@@ -155,7 +200,7 @@ class S3UploadForm(FileFormMixin, forms.Form):
         }
 
 
-class AccessibilityDemoForm(FileFormMixin, forms.Form):
+class AccessibilityDemoForm(UploadSizeLimitMixin, FileFormMixin, forms.Form):
     documents = MultipleUploadedFileField(help_text="One or more files.")
 
     def save(self):

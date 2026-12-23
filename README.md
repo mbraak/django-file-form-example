@@ -122,6 +122,10 @@ and the test suite on every push and pull request.
 6. **`uploads/apps.py`** creates `MEDIA_ROOT/temp_uploads/` on startup. The
    tus endpoint writes chunks there but does not create the directory itself.
 
+7. **`UploadSizeLimitMixin`** in `uploads/forms.py` and
+   **`uploads/static/uploads/upload_errors.js`** show the maximum file size
+   (`FILE_FORM_MAX_UPLOAD_SIZE`) and explain why a file was refused.
+
 Files uploaded through the widget land in `MEDIA_ROOT/temp_uploads/` until the
 form is saved. Run `uv run python manage.py delete_unused_files` periodically to clean
 up uploads from abandoned forms.

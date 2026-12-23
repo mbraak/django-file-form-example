@@ -104,6 +104,9 @@ FILE_FORM_MUST_LOGIN = False
 # The tus upload endpoint keeps upload progress in the Django cache.
 FILE_FORM_CACHE = "default"
 FILE_FORM_CACHE_TIMEOUT = 3600 * 24
+# Maximum size of a file in bytes. The tus endpoint refuses larger files; the
+# forms in uploads/forms.py show it and also check it without JavaScript.
+FILE_FORM_MAX_UPLOAD_SIZE = 10 * 1024 * 1024
 
 # --- Optional: direct uploads to S3 (the /s3/ page) -----------------------
 # With an S3 upload dir set on the form, the browser uploads files straight to
