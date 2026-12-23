@@ -37,6 +37,10 @@
         // With an onClick callback the filenames of uploaded files are buttons.
         initUploadFields(document.getElementById("accessibility-form"), {
             callbacks: {
+                onError: createUploadErrorHandler(
+                    document.getElementById("accessibility-form"),
+                    "{{ form.too_large_message|escapejs }}"
+                ),
                 onClick: function ({ fileName }) {
                     document.getElementById("clicked-file").textContent =
                         "Clicked " + fileName;

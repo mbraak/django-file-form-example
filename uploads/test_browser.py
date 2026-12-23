@@ -148,16 +148,32 @@ class BrowserTests(StaticLiveServerTestCase):
         self.assert_no_page_errors()
 
     @override_settings(FILE_FORM_MAX_UPLOAD_SIZE=10)
-    def test_failed_upload(self):
-        """The server refuses a file that is too large; the widget shows it."""
+    def test_too_large_upload(self):
+        """The server refuses a file that is too large; the widget says why."""
         self.open("simple_upload")
+        expect(self.page.get_by_text("Maximum 10 bytes per file.")).to_have_count(2)
         self.choose_files("input_file", text_file("large.txt", b"x" * 11))
 
         row = self.file_row("large.txt")
-        expect(row.locator(".dff-error")).to_have_text("Upload failed")
+        message = "This file is too large. The maximum size is 10 bytes."
+        expect(row.locator(".dff-error")).to_have_text(message)
+        expect(self.page.locator(".dff-status").first).to_have_text(
+            f"large.txt: {message}"
+        )
         expect(row.get_by_role("progressbar")).to_have_count(0)
         expect(row.get_by_role("button", name="Delete")).to_have_count(0)
         self.assertFalse(TemporaryUploadedFile.objects.exists())
+        self.assert_no_page_errors()
+
+    def test_failed_upload(self):
+        """Another error doesn't say that the file is too large."""
+        self.page.route("**/upload/", lambda route: route.fulfill(status=400))
+        self.open("simple_upload")
+        self.choose_files("input_file", text_file("main.txt"))
+
+        expect(self.file_row("main.txt").locator(".dff-error")).to_have_text(
+            "Upload failed"
+        )
         self.assert_no_page_errors()
 
     def test_uploads_survive_a_validation_error(self):
