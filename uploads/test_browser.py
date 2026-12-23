@@ -248,3 +248,38 @@ class BrowserTests(StaticLiveServerTestCase):
         self.assertEqual(list(edited.attachments.order_by("pk")), attachments)
         for attachment in attachments:
             self.assertTrue(attachment.file.storage.exists(attachment.file.name))
+
+    @override_settings(DEBUG=True)
+    def test_admin(self):
+        """With DEBUG on, the admin logs in by itself."""
+        document = self.create_document()
+        storage = document.main_file.storage
+        one, two = document.attachments.order_by("pk")
+
+        self.open("admin:uploads_document_change", document.pk)
+        for filename in ["report.txt", "one.txt", "two.txt"]:
+            self.expect_uploaded(filename)
+
+        self.file_row("two.txt").get_by_role("button", name="Delete").click()
+        expect(self.file_row("two.txt")).to_have_count(0)
+        self.choose_files("main_file", text_file("new.txt", b"new"))
+        self.expect_uploaded("new.txt")
+        self.choose_files("attachments", text_file("three.txt", b"three"))
+        self.expect_uploaded("three.txt")
+
+        self.page.get_by_role("button", name="Save", exact=True).click()
+        expect(self.page.locator(".messagelist .success")).to_contain_text(
+            "was changed successfully"
+        )
+
+        changed = Document.objects.get()
+        with changed.main_file.open() as main_file:
+            self.assertEqual(main_file.read(), b"new")
+        kept, added = changed.attachments.order_by("pk")
+        self.assertEqual(kept, one)
+        with added.file.open() as added_file:
+            self.assertEqual(added_file.read(), b"three")
+        self.assertFalse(storage.exists(document.main_file.name))
+        self.assertFalse(storage.exists(two.file.name))
+        self.assertEqual(TemporaryUploadedFile.objects.count(), 0)
+        self.assert_no_page_errors()
