@@ -104,7 +104,7 @@ FILE_FORM_CACHE_TIMEOUT = 3600 * 24
 # --- Optional: direct uploads to S3 (the /s3/ page) -----------------------
 # With an S3 upload dir set on the form, the browser uploads files straight to
 # the bucket (multipart, presigned URLs); Django only signs the requests. This
-# needs ``pip install -r requirements-s3.txt`` and the settings below, read by
+# needs ``uv sync --group s3`` and the settings below, read by
 # django-file-form via django-storages. Leave the bucket name empty to turn the
 # page off. See the README for running against a local moto server.
 AWS_STORAGE_BUCKET_NAME = os.environ.get("AWS_STORAGE_BUCKET_NAME", "")

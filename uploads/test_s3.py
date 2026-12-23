@@ -5,7 +5,7 @@ They drive django-file-form's /s3upload/ endpoints the way file_form.js does.
 Only the part upload itself is done with boto3 here: in the browser that is a
 PUT to the presigned URL straight to the bucket, which never reaches Django.
 
-Skipped unless ``requirements-s3.txt`` is installed.
+Skipped unless the ``s3`` dependency group is installed.
 """
 
 import json
@@ -36,7 +36,7 @@ S3_SETTINGS = {
 }
 
 
-@unittest.skipUnless(HAS_S3_EXTRAS, "requirements-s3.txt is not installed")
+@unittest.skipUnless(HAS_S3_EXTRAS, "the s3 dependency group is not installed")
 @override_settings(**S3_SETTINGS)
 class S3UploadTests(TestCase):
     def setUp(self):
