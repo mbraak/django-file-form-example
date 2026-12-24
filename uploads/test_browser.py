@@ -161,7 +161,7 @@ class BrowserTests(BrowserTestCase):
         self.choose_files("input_file", text_file("large.txt", b"x" * 11))
 
         row = self.file_row("large.txt")
-        message = "File is too large. The maximum size is 10 Bytes."
+        message = "File is too large. The maximum size is 10 bytes."
         expect(row.locator(".dff-error")).to_have_text(message)
         expect(self.page.locator(".dff-status").first).to_have_text(
             f"large.txt: {message}"
