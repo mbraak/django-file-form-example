@@ -94,6 +94,7 @@ class BrowserTestCase(StaticLiveServerTestCase):
 
 
 class BrowserTests(BrowserTestCase):
+    @override_settings(FILE_FORM_MAX_UPLOAD_SIZE=10 * 1024 * 1024)
     def test_upload_and_submit(self):
         # Larger than the widget's chunk size (2.5 MB), so it takes two requests.
         content = bytes(range(256)) * 12_000
