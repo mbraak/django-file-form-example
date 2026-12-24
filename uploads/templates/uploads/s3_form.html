@@ -1,4 +1,5 @@
 {% extends "uploads/base.html" %}
+{% load upload_tags %}
 
 {% block title %}S3 upload · django-file-form example{% endblock %}
 
@@ -21,8 +22,8 @@
             {% for document in documents %}
                 <li>
                     {{ document.description }}:
-                    <a href="{{ document.main_file.url }}">{{ document.main_file.name }}</a>{% for attachment in document.attachments.all %},
-                    <a href="{{ attachment.file.url }}">{{ attachment.file.name }}</a>{% endfor %}
+                    <a href="{{ document.main_file.url }}">{{ document.main_file|filename }}</a>{% for attachment in document.attachments.all %},
+                    <a href="{{ attachment.file.url }}">{{ attachment.file|filename }}</a>{% endfor %}
                 </li>
             {% endfor %}
         </ul>

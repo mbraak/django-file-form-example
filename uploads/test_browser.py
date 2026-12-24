@@ -398,7 +398,7 @@ class S3BrowserTests(BrowserTestCase):
         expect(self.page.locator(".messages")).to_have_text("Saved 'Report'")
         expect(self.page.get_by_text("No temporary uploads.")).to_be_visible()
 
-        link = self.page.get_by_role("link", name="documents/report.txt")
+        link = self.page.get_by_role("link", name="report.txt", exact=True)
         response = self.page.request.get(link.get_attribute("href"))
         self.assertEqual(response.status, 200)
         self.assertEqual(response.body(), content)

@@ -179,6 +179,14 @@ class TusFlowTests(TestCase):
                 {"attachments-shown": shown_names(document.attachments.all()), **data},
             )
 
+    def test_detail_shows_filenames_without_directory(self):
+        document = self.create_document()
+        response = self.client.get(reverse("document_detail", args=[document.pk]))
+
+        for file in [document.main_file, *(a.file for a in document.attachments.all())]:
+            name = file.name.split("/")[-1]
+            self.assertContains(response, f'<a href="{file.url}">{name}</a>', html=True)
+
     def test_edit_form_starts_with_saved_files(self):
         document = self.create_document()
         form = self.client.get(reverse("document_update", args=[document.pk])).context[

@@ -1,16 +1,17 @@
 {% extends "uploads/base.html" %}
+{% load upload_tags %}
 
 {% block title %}{{ object.title }} · django-file-form example{% endblock %}
 
 {% block content %}
     <h1>{{ object.title }}</h1>
-    <p>Main file: <a href="{{ object.main_file.url }}">{{ object.main_file.name }}</a></p>
+    <p>Main file: <a href="{{ object.main_file.url }}">{{ object.main_file|filename }}</a></p>
 
     <h2>Attachments</h2>
     {% if object.attachments.exists %}
         <ul>
             {% for attachment in object.attachments.all %}
-                <li><a href="{{ attachment.file.url }}">{{ attachment.file.name }}</a></li>
+                <li><a href="{{ attachment.file.url }}">{{ attachment.file|filename }}</a></li>
             {% endfor %}
         </ul>
     {% else %}
