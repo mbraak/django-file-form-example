@@ -14,11 +14,7 @@
         callbacks: {
             onSuccess: function (upload) {
                 console.log("Uploaded", upload.name);
-            },
-            onError: createUploadErrorHandler(
-                document.getElementById("{{ form_id }}"),
-                "{{ form.too_large_message|escapejs }}"
-            )
+            }
         }
     });
 </script>

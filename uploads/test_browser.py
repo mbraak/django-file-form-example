@@ -94,6 +94,7 @@ class BrowserTestCase(StaticLiveServerTestCase):
 
 
 class BrowserTests(BrowserTestCase):
+    @override_settings(FILE_FORM_MAX_UPLOAD_SIZE=10 * 1024 * 1024)
     def test_upload_and_submit(self):
         # Larger than the widget's chunk size (2.5 MB), so it takes two requests.
         content = bytes(range(256)) * 12_000
@@ -161,7 +162,7 @@ class BrowserTests(BrowserTestCase):
         self.choose_files("input_file", text_file("large.txt", b"x" * 11))
 
         row = self.file_row("large.txt")
-        message = "This file is too large. The maximum size is 10 bytes."
+        message = "File is too large. The maximum size is 10 bytes."
         expect(row.locator(".dff-error")).to_have_text(message)
         expect(self.page.locator(".dff-status").first).to_have_text(
             f"large.txt: {message}"
@@ -398,7 +399,7 @@ class S3BrowserTests(BrowserTestCase):
         expect(self.page.locator(".messages")).to_have_text("Saved 'Report'")
         expect(self.page.get_by_text("No temporary uploads.")).to_be_visible()
 
-        link = self.page.get_by_role("link", name="documents/report.txt")
+        link = self.page.get_by_role("link", name="report.txt", exact=True)
         response = self.page.request.get(link.get_attribute("href"))
         self.assertEqual(response.status, 200)
         self.assertEqual(response.body(), content)

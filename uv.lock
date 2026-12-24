@@ -371,10 +371,56 @@ wheels = [
 [[package]]
 name = "django-file-form"
 version = "5.2.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/0d/29/7c7a16760e79a0c577c367e1d01f7fab486537534d1bc33eabdff0b56fb4/django_file_form-5.2.1.tar.gz", hash = "sha256:bd7efe6b1ab830c9e0682d81bad082fef9f7be811921cb5fc80c1003962aca99", size = 164230, upload-time = "2026-12-23T13:30:17.98Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/5a/3c/436a53e366ea1bdb1815a83dadfadbbd3a3bb45dbcf50908d6f70535470d/django_file_form-5.2.1-py3-none-any.whl", hash = "sha256:d8011eb406cc2a4c4a3ef800eed181c69793f1ad4a06ff48a4605efed66d15a1", size = 180465, upload-time = "2026-12-23T13:30:16.391Z" },
+source = { editable = "../django-file-form" }
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+ci = [
+    { name = "coverage", marker = "python_full_version >= '3.12'", specifier = "==7.16.2" },
+    { name = "django-stubs", extras = ["compatible-mypy"], marker = "python_full_version >= '3.12'", specifier = "==6.1.2" },
+    { name = "mypy", marker = "python_full_version >= '3.12'", specifier = "==2.4.1" },
+    { name = "ruff", marker = "python_full_version >= '3.12'", specifier = "==0.17.7" },
+]
+dev = [
+    { name = "boto3", marker = "python_full_version >= '3.12'", specifier = "==1.45.0" },
+    { name = "coverage", marker = "python_full_version >= '3.12'", specifier = "==7.16.2" },
+    { name = "cryptography", marker = "python_full_version >= '3.12'", specifier = "==51.0.1" },
+    { name = "django", marker = "python_full_version >= '3.12'", specifier = ">=6.1,<6.2" },
+    { name = "django-csp", marker = "python_full_version >= '3.12'", specifier = "==4.0" },
+    { name = "django-formtools", marker = "python_full_version >= '3.12'", specifier = "==2.7" },
+    { name = "django-storages", marker = "python_full_version >= '3.12'", specifier = "==1.14.6" },
+    { name = "django-stubs", extras = ["compatible-mypy"], marker = "python_full_version >= '3.12'", specifier = "==6.1.2" },
+    { name = "flask", marker = "python_full_version >= '3.12'", specifier = "==3.1.3" },
+    { name = "flask-cors", marker = "python_full_version >= '3.12'", specifier = "==6.0.5" },
+    { name = "moto", marker = "python_full_version >= '3.12'", specifier = "==5.2.7" },
+    { name = "mypy", marker = "python_full_version >= '3.12'", specifier = "==2.4.1" },
+    { name = "psycopg", marker = "python_full_version >= '3.12'", specifier = "==3.3.10" },
+    { name = "pytz", marker = "python_full_version >= '3.12'", specifier = "==2026.6" },
+    { name = "ruff", marker = "python_full_version >= '3.12'", specifier = "==0.17.7" },
+    { name = "selenium", marker = "python_full_version >= '3.12'", specifier = "==4.55.0" },
+    { name = "werkzeug", marker = "python_full_version >= '3.12'", specifier = "==3.1.9" },
+]
+django = [{ name = "django", marker = "python_full_version >= '3.12'", specifier = ">=6.1,<6.2" }]
+docs = [
+    { name = "mkdocs-materialx", specifier = "==10.2.3" },
+    { name = "properdocs", specifier = "==1.6.7" },
+]
+test = [
+    { name = "cryptography", specifier = "==51.0.1" },
+    { name = "flask", specifier = "==3.1.3" },
+    { name = "flask-cors", specifier = "==6.0.5" },
+    { name = "moto", specifier = "==5.2.7" },
+    { name = "psycopg", specifier = "==3.3.10" },
+    { name = "selenium", specifier = "==4.55.0" },
+    { name = "werkzeug", specifier = "==3.1.9" },
+]
+testproject = [
+    { name = "boto3", specifier = "==1.45.0" },
+    { name = "django-csp", specifier = "==4.0" },
+    { name = "django-formtools", specifier = "==2.7" },
+    { name = "django-storages", specifier = "==1.14.6" },
+    { name = "pytz", specifier = "==2026.6" },
 ]
 
 [[package]]
@@ -401,7 +447,7 @@ s3 = [
 [package.metadata]
 requires-dist = [
     { name = "django", specifier = ">=6.1,<7" },
-    { name = "django-file-form", specifier = ">=5.0,<6" },
+    { name = "django-file-form", editable = "../django-file-form" },
 ]
 
 [package.metadata.requires-dev]

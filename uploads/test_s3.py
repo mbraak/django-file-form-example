@@ -21,7 +21,7 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from .models import S3Attachment, S3Document
-from .s3 import DEFAULT_CORS_ORIGINS, get_document_storage
+from .s3 import DEFAULT_CORS_ORIGINS, copy_object, get_document_storage
 
 HAS_S3_EXTRAS = all(find_spec(n) for n in ("boto3", "storages", "moto"))
 
@@ -219,9 +219,30 @@ class S3UploadTests(TestCase):
         self.submit(main)
         response = self.submit(main)
 
-        self.assertContains(response, "The uploaded files are gone.")
+        form = response.context["form"]
+        self.assertFormError(
+            form,
+            "input_file",
+            "main.txt: File is no longer available. Please upload it again.",
+        )
+        # The widget doesn't show the missing file as uploaded.
+        self.assertEqual(form["input_file-uploads"].value(), "[]")
         self.assertEqual(S3Document.objects.count(), 1)
         self.assertEqual(self.read(S3Document.objects.get().main_file), b"main")
+
+    def test_upload_disappears_while_saving(self):
+        """E.g. a double click: both requests find the file, one moves it."""
+        main = self.s3_upload("main.txt", b"main")
+
+        def delete_and_copy(source_key, target_key):
+            self.s3.delete_object(Bucket=BUCKET, Key=source_key)
+            copy_object(source_key, target_key)
+
+        with mock.patch("uploads.forms.copy_object", delete_and_copy):
+            response = self.submit(main)
+
+        self.assertContains(response, "The uploaded files are gone.")
+        self.assertFalse(S3Document.objects.exists())
 
     def test_uploads_are_kept_when_saving_fails(self):
         main = self.s3_upload("main.txt", b"main")

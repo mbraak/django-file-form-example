@@ -31,6 +31,9 @@ exclude-newer = "3 days"
 # Remove this once they have passed; until then it also hides later releases.
 exclude-newer-package = { django-file-form = "2026-12-24T00:00:00Z" }
 
+[tool.uv.sources]
+django-file-form = { path = "../django-file-form", editable = true }
+
 [tool.ruff]
 target-version = "py314"
 line-length = 88
