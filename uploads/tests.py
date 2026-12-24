@@ -61,8 +61,9 @@ def add_attachment(document, filename):
     return attachment
 
 
-def join_ids(attachments):
-    return ",".join(str(attachment.pk) for attachment in attachments)
+def shown_names(attachments):
+    """The hidden input with the saved attachments that are on the page."""
+    return json.dumps([attachment.file.name for attachment in attachments])
 
 
 @override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
@@ -175,7 +176,7 @@ class TusFlowTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             return self.client.post(
                 reverse("document_update", args=[document.pk]),
-                {"shown_attachments": join_ids(document.attachments.all()), **data},
+                {"attachments-shown": shown_names(document.attachments.all()), **data},
             )
 
     def test_edit_form_starts_with_saved_files(self):
@@ -243,7 +244,7 @@ class TusFlowTests(TestCase):
     def test_edit_after_a_change_in_another_tab(self):
         document = self.create_document()
         one, two = document.attachments.order_by("pk")
-        shown = join_ids([one, two])
+        shown = shown_names([one, two])
 
         # In the other tab: remove an attachment, add one, replace the main file.
         one_file = one.file
@@ -257,8 +258,8 @@ class TusFlowTests(TestCase):
         self.edit_document(
             document,
             title="Renamed",
-            shown_attachments=shown,
             keep={"main_file": [document.main_file], "attachments": [one_file]},
+            **{"attachments-shown": shown},
         )
 
         edited = Document.objects.get()
@@ -274,13 +275,13 @@ class TusFlowTests(TestCase):
         other = Document.objects.create(title="Other", main_file="other.txt")
         other_attachment = add_attachment(other, "other.txt")
 
-        for shown in ["", "x,,-1,1.5", join_ids([other_attachment])]:
+        for shown in ["", "x", "{}", "[1, null]", shown_names([other_attachment])]:
             with self.subTest(shown=shown):
                 response = self.edit_document(
                     document,
                     title="Report",
-                    shown_attachments=shown,
                     keep={"main_file": [document.main_file], "attachments": []},
+                    **{"attachments-shown": shown},
                 )
                 self.assertEqual(response.status_code, 302)
                 self.assertEqual(Attachment.objects.count(), 3)
@@ -294,8 +295,8 @@ class TusFlowTests(TestCase):
         url = reverse("document_update", args=[document.pk])
         form = self.client.get(url).context["form"]
         names = ["form_id", "main_file-uploads", "attachments-uploads"]
-        data = {name: form[name].value() for name in [*names, "shown_attachments"]}
-        self.assertEqual(data["shown_attachments"], str(two.pk))
+        data = {name: form[name].value() for name in [*names, "attachments-shown"]}
+        self.assertEqual(data["attachments-shown"], shown_names([two]))
 
         response = self.client.post(url, {"title": "Report", **data})
         self.assertEqual(response.status_code, 302)
@@ -323,7 +324,7 @@ class TusFlowTests(TestCase):
 
     @override_settings(FILE_FORM_MAX_UPLOAD_SIZE=10)
     def test_too_large_file_without_javascript(self):
-        too_large = "This file is too large. The maximum size is 10\xa0bytes."
+        too_large = "File is too large. The maximum size is 10\xa0bytes."
 
         for field_name in ["main_file", "attachments"]:
             with self.subTest(field_name=field_name):
@@ -413,7 +414,7 @@ class DocumentAdminTests(TestCase):
                     "form_id": form_id,
                     "main_file-uploads": "[]",
                     "attachments-uploads": json.dumps(kept),
-                    "shown_attachments": join_ids([one, two]),
+                    "attachments-shown": shown_names([one, two]),
                 },
             )
         self.assertRedirects(response, list_url)

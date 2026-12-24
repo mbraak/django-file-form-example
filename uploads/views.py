@@ -1,5 +1,5 @@
 from django.contrib import messages
-from django.shortcuts import redirect, render
+from django.shortcuts import render
 from django.urls import reverse_lazy
 from django.views.generic import (
     CreateView,
@@ -80,22 +80,21 @@ class S3UploadView(FormView):
             context["s3_error"] = str(error)
         return context
 
-    def post(self, request, *args, **kwargs):
+    def form_valid(self, form):
         from botocore.exceptions import ClientError
 
         try:
-            return super().post(request, *args, **kwargs)
+            document = form.save()
         except ClientError as error:
             if error.response["ResponseMetadata"]["HTTPStatusCode"] != 404:
                 raise
-            # E.g. the form was submitted twice: the first time moved the files.
-            messages.error(
-                request, "The uploaded files are gone. Please choose them again."
+            # The form field checks that the files exist, but they can still
+            # disappear before they are saved, e.g. after a double click.
+            form.add_error(
+                None, "The uploaded files are gone. Please choose them again."
             )
-            return redirect("s3_demo")
+            return self.form_invalid(form)
 
-    def form_valid(self, form):
-        document = form.save()
         messages.success(self.request, f"Saved '{document}'")
         return super().form_valid(form)
 

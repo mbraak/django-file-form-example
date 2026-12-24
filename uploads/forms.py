@@ -34,31 +34,8 @@ from .models import Attachment, Document, S3Attachment, S3Document
 from .s3 import copy_object, delete_object, is_uploaded_key
 
 
-def get_too_large_message():
-    max_size = settings.FILE_FORM_MAX_UPLOAD_SIZE
-    return f"This file is too large. The maximum size is {filesizeformat(max_size)}."
-
-
-def validate_upload_size(value):
-    """
-    Check one or more uploaded files. The tus endpoint already refuses large
-    files, but without JavaScript they are part of the form post.
-    """
-    for file in value if isinstance(value, list) else [value]:
-        # Files that are saved already are fine, also if the limit was higher.
-        if (
-            not isinstance(file, FieldFile)
-            and file.size > settings.FILE_FORM_MAX_UPLOAD_SIZE
-        ):
-            raise ValidationError(
-                "%(name)s: %(message)s",
-                code="too_large",
-                params={"name": file.name, "message": get_too_large_message()},
-            )
-
-
 class UploadSizeLimitMixin:
-    """Shows and checks ``FILE_FORM_MAX_UPLOAD_SIZE`` for the upload fields."""
+    """Shows ``FILE_FORM_MAX_UPLOAD_SIZE``; the upload fields check it themselves."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -67,13 +44,7 @@ class UploadSizeLimitMixin:
 
         for field in self.fields.values():
             if isinstance(field, UploadedFileField):
-                field.validators.append(validate_upload_size)
                 field.help_text = f"{field.help_text} Maximum {limit} per file.".strip()
-
-    # For the JavaScript, see upload_errors.js.
-    @property
-    def too_large_message(self):
-        return get_too_large_message()
 
 
 class SimpleUploadForm(UploadSizeLimitMixin, FileFormMixin, forms.Form):
@@ -102,17 +73,16 @@ class DocumentForm(UploadSizeLimitMixin, FileFormMixin, forms.ModelForm):
 
     When editing, the widget starts with the saved files. ``ModelForm`` takes
     care of ``main_file``; ``attachments`` is not a model field, so the form
-    passes the saved files as initial data and compares them when saving.
+    passes the saved files as initial data and handles the changes when saving.
 
-    ``shown_attachments`` has the ids of the attachments that were on the page.
     Someone else can add an attachment while the page is open. It isn't in the
     submitted files either, but that doesn't mean that the user removed it.
+    ``get_removed_files`` leaves out such files.
 
     The admin uses this form too, see ``DocumentAdmin``.
     """
 
     attachments = MultipleUploadedFileField(required=False)
-    shown_attachments = forms.CharField(required=False, widget=forms.HiddenInput)
 
     class Meta:
         model = Document
@@ -121,15 +91,8 @@ class DocumentForm(UploadSizeLimitMixin, FileFormMixin, forms.ModelForm):
 
     def __init__(self, *args, instance=None, initial=None, **kwargs):
         if instance and instance.pk:
-            # The widget doesn't show files that are missing from storage.
-            attachments = [
-                attachment
-                for attachment in instance.attachments.all()
-                if attachment.file.storage.exists(attachment.file.name)
-            ]
             initial = {
-                "attachments": [attachment.file for attachment in attachments],
-                "shown_attachments": ",".join(str(a.pk) for a in attachments),
+                "attachments": [a.file for a in instance.attachments.all()],
                 **(initial or {}),
             }
 
@@ -145,31 +108,21 @@ class DocumentForm(UploadSizeLimitMixin, FileFormMixin, forms.ModelForm):
         when the caller calls ``save_m2m``, as the admin does.
         """
         super()._save_m2m()
-        self._delete_replaced_main_file(self.instance)
+        for file in self.get_removed_files("main_file"):
+            delete_file_on_commit(file)
+
         self._save_attachments(self.instance)
         self.delete_temporary_files()
 
-    def _delete_replaced_main_file(self, document):
-        old_file = self.initial.get("main_file")
-
-        if old_file and old_file.name != document.main_file.name:
-            delete_file_on_commit(old_file)
-
     def _save_attachments(self, document):
-        # The saved files that the user kept, plus the new uploads.
-        files = self.cleaned_data["attachments"] or []
-        kept_names = {f.name for f in files if isinstance(f, FieldFile)}
+        for file in self.get_removed_files("attachments"):
+            file.instance.delete()
+            delete_file_on_commit(file)
 
-        shown_ids = self.cleaned_data["shown_attachments"].split(",")
-
-        for attachment in document.attachments.exclude(file__in=kept_names):
-            if str(attachment.pk) in shown_ids:
-                attachment.delete()
-                delete_file_on_commit(attachment.file)
-
-        for uploaded_file in files:
-            if not isinstance(uploaded_file, FieldFile):
-                Attachment.objects.create(document=document, file=uploaded_file)
+        # The other files in cleaned_data are saved files that the user kept.
+        for file in self.cleaned_data["attachments"] or []:
+            if not isinstance(file, FieldFile):
+                Attachment.objects.create(document=document, file=file)
 
 
 def delete_file_on_commit(field_file):

@@ -15,8 +15,3 @@ class DocumentAdmin(FileFormAdmin):
 
     form = DocumentForm
     list_display = ["title", "main_file", "created"]
-
-    def save_model(self, request, obj, form, change):
-        # FileFormAdmin deletes the temporary uploads here, but the attachments
-        # are saved after this. DocumentForm deletes them when it's done.
-        obj.save()
